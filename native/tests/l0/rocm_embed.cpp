@@ -110,8 +110,10 @@ void verify(const Projection& projection, const char* fixture) {
   for (auto* alias : {x.get() + 1, m.get() + 1})
     reject([&] { projection.denoise(v.get(), frames, height, width, x.get(), sigma, alias, nullptr, m.get()); },
            "partial denoise alias accepted");
-  for (bool masked : {false, true}) {
-    auto* destination = masked ? x.get() : out.get();
+  for (int mode = 0; mode < 3; ++mode) {
+    const bool masked = mode != 0;
+    auto* destination = mode == 1 ? x.get() : mode == 2 ? m.get() : out.get();
+    check(hipMemcpy(x.get(), latent.data(), latent.size() * sizeof(float), hipMemcpyHostToDevice));
     projection.denoise(v.get(), frames, height, width, x.get(), sigma, destination, nullptr, masked ? m.get() : nullptr);
     check(hipMemcpy(updated.data(), destination, updated.size() * sizeof(float), hipMemcpyDeviceToHost));
     for (std::size_t i = 0; i < updated.size(); ++i) {
@@ -122,7 +124,8 @@ void verify(const Projection& projection, const char* fixture) {
       float speed = to_f32(from_f32(velocity[row * video_in + column]));
       if (masked) speed *= std::clamp(mask[i], 0.f, 1.f);
       const float delta = std::fma(sigma, speed, 0.f);
-      if (updated[i] != latent[i] + delta) throw std::runtime_error("denoise mismatch at " + std::to_string(i));
+      if (updated[i] != latent[i] + delta)
+        throw std::runtime_error("denoise mismatch in mode " + std::to_string(mode) + " at " + std::to_string(i));
     }
   }
 
