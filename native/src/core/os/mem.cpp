@@ -1,7 +1,7 @@
 #include "core/os.h"
 
 #include "core/checked.h"
-#include "core/parse.h"
+#include "core/parse_text.h"
 
 #include <algorithm>
 #include <array>

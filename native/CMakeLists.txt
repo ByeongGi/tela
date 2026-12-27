@@ -253,6 +253,7 @@ add_library(tela_core STATIC
   src/core/pinned_uploader.cpp
   src/core/ring.cpp
   src/core/safetensors.cpp
+  src/core/safetensors_cuda.cpp
   src/core/spill_file.cpp
 )
 tela_apply_warnings(tela_core)
