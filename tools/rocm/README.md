@@ -1,8 +1,7 @@
 # Windows ROCm device probe
 
 List the GPUs visible to HIP and check a 4 KiB transfer on a selected device.
-This standalone tool builds independently of Tela's CUDA engine. It checks device
-discovery and memory copies only. Model inference still requires CUDA.
+This standalone tool builds independently of Tela's CUDA engine. The native HIP build also runs H3 layer checks. Full model inference still requires CUDA.
 
 Use PowerShell with a C++20 compiler, Ninja, CMake 3.28 or newer, and the
 ROCm SDK. Set `ROCM_PATH` to the directory containing `include/hip/hip_runtime_api.h`,
@@ -28,3 +27,28 @@ ctest --test-dir build/rocm --output-on-failure
 ```
 
 With `ROCM_TEST_DEVICE` empty, CTest checks argument parsing only.
+
+## H3 Image input and denoising kernels
+
+Run from the repository root in a C++20 developer shell with the SDK environment
+above. Set `ROCM_ARCH` to the architecture before the first colon in the probe
+output. Use the device index from the same run. The example targets a Radeon AI
+PRO R9700 with ROCm 7.14.0 and the ComfyUI H3 Image checkpoint.
+
+```powershell
+$checkpoint = Read-Host 'Path to your H3 Image safetensors checkpoint'
+cmake -S native -B build/hip-native -G Ninja -DTELA_ROCM=ON -DCMAKE_BUILD_TYPE=Release `
+  -DROCM_ARCH=gfx1201 -DROCM_TEST_DEVICE=0 "-DROCM_H3_CHECKPOINT=$checkpoint"
+cmake --build build/hip-native
+ctest --test-dir build/hip-native --output-on-failure
+```
+
+The device compiler needs AMD Clang and the ROCm device libraries. A single
+build targets one GPU architecture. Use a fresh build directory when changing
+SDKs or switching between HIP and CUDA.
+
+The H3 test checks patch ordering, BF16 rounding, projection with bias, and
+the masked and unmasked denoising update. It uses a CPU reference for each
+element. The optional checkpoint test maps only the FP32 `video_patch_proj`
+weight and bias through Tela's safetensors reader. Other layers, including
+quantized transformer blocks, are outside this test.

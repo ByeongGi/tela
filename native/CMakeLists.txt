@@ -26,6 +26,45 @@ if(TELA_ROCM)
     set_tests_properties(rocm_checkpoint PROPERTIES LABELS "cpu;mt" TIMEOUT 30)
   endif()
 
+  set(ROCM_ARCH "" CACHE STRING "AMD GPU architecture reported by the probe, e.g. gfx1201")
+  if(NOT ROCM_ARCH)
+    if(ROCM_H3_CHECKPOINT)
+      message(FATAL_ERROR "ROCM_H3_CHECKPOINT requires ROCM_ARCH and ROCM_TEST_DEVICE")
+    endif()
+    return()
+  endif()
+
+  if(NOT ROCM_ARCH MATCHES "^gfx[0-9a-f]+$")
+    message(FATAL_ERROR "Expected one AMD gfx architecture for ROCM_ARCH")
+  endif()
+  get_filename_component(sdk "${HIP_INCLUDE_DIR}" DIRECTORY)
+  find_program(AMD_CLANG NAMES amdclang++ clang++ HINTS "${sdk}/lib/llvm/bin" "${sdk}/bin" NO_DEFAULT_PATH REQUIRED)
+  set(kernels "${CMAKE_CURRENT_SOURCE_DIR}/src/models/h3/kernels")
+  set(module "${CMAKE_CURRENT_BINARY_DIR}/dit_embed-${ROCM_ARCH}.hsaco")
+  add_custom_command(OUTPUT "${module}"
+    COMMAND "${AMD_CLANG}" -x hip --cuda-device-only --offload-arch=${ROCM_ARCH}
+            "--rocm-path=${sdk}" "--rocm-device-lib-path=${sdk}/lib/llvm/amdgcn/bitcode"
+            -D__HIPCC_RTC__ -I "${HIP_INCLUDE_DIR}" -std=c++20 -ffp-contract=off -O3
+            -o "${module}" "${kernels}/dit_embed.hip"
+    DEPENDS "${kernels}/dit_embed.hip" VERBATIM)
+  add_library(tela_rocm_h3 OBJECT src/models/h3/kernels/rocm_embed.cpp "${module}")
+  target_include_directories(tela_rocm_h3 PUBLIC src)
+  target_link_libraries(tela_rocm_h3 PUBLIC tela_hip)
+
+  if(ROCM_H3_CHECKPOINT AND (NOT BUILD_TESTING OR ROCM_TEST_DEVICE STREQUAL ""))
+    message(FATAL_ERROR "ROCM_H3_CHECKPOINT requires BUILD_TESTING and ROCM_TEST_DEVICE")
+  endif()
+  if(BUILD_TESTING AND NOT ROCM_TEST_DEVICE STREQUAL "")
+    add_executable(test_rocm_embed tests/l0/rocm_embed.cpp)
+    target_link_libraries(test_rocm_embed PRIVATE tela_rocm_h3 tela_rocm_host)
+    add_test(NAME rocm_embed COMMAND test_rocm_embed "${ROCM_TEST_DEVICE}" "${module}")
+    set_tests_properties(rocm_embed PROPERTIES LABELS l0 TIMEOUT 60)
+    set(ROCM_H3_CHECKPOINT "" CACHE FILEPATH "Optional H3 Image checkpoint with FP32 patch weights")
+    if(ROCM_H3_CHECKPOINT)
+      add_test(NAME rocm_embed_weights COMMAND test_rocm_embed "${ROCM_TEST_DEVICE}" "${module}" "${ROCM_H3_CHECKPOINT}")
+      set_tests_properties(rocm_embed_weights PROPERTIES LABELS l0 TIMEOUT 90)
+    endif()
+  endif()
   return()
 endif()
 
