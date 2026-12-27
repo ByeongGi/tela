@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+import ntpath
 import os
 import subprocess
 import sys
@@ -370,7 +371,8 @@ class ReleaseGateGpuTest(unittest.TestCase):
             valid_lu_keys = {"split", "denoise", "steps", "size", "sampler", "spark-warmup"}
             for idx, tok in enumerate(all_toks):
                 if tok == "--latent-upscaler" and idx + 1 < len(all_toks):
-                    parts = all_toks[idx + 1].split(":")
+                    _, path_and_options = ntpath.splitdrive(all_toks[idx + 1])
+                    parts = path_and_options.split(":")
                     head = parts[0]
                     self.assertNotIn(head, ("", "split"), f"{cid}: --latent-upscaler missing checkpoint path")
                     for mod in parts[1:]:
