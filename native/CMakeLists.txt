@@ -1,5 +1,34 @@
 cmake_minimum_required(VERSION 3.28)
 
+option(TELA_ROCM "Build the experimental HIP probe and H3 kernels without CUDA" OFF)
+if(TELA_ROCM)
+  project(tela LANGUAGES CXX)
+  include(CTest)
+  add_subdirectory(../tools/rocm rocm)
+  add_library(tela_rocm_host OBJECT
+    src/core/safetensors.cpp
+    src/core/rocm_capacity.cpp
+    src/core/os/fs.cpp
+    src/core/os/mem.cpp
+    src/core/os/proc.cpp
+  )
+  target_include_directories(tela_rocm_host SYSTEM PRIVATE "third_party")
+  target_include_directories(tela_rocm_host PUBLIC src)
+  target_compile_features(tela_rocm_host PUBLIC cxx_std_20)
+  if(WIN32)
+    target_link_libraries(tela_rocm_host PUBLIC shell32)
+  endif()
+
+  if(BUILD_TESTING)
+    add_executable(test_rocm_checkpoint tests/cpu/core/rocm_checkpoint.cpp)
+    target_link_libraries(test_rocm_checkpoint PRIVATE tela_rocm_host)
+    add_test(NAME rocm_checkpoint COMMAND test_rocm_checkpoint)
+    set_tests_properties(rocm_checkpoint PROPERTIES LABELS "cpu;mt" TIMEOUT 30)
+  endif()
+
+  return()
+endif()
+
 if(UNIX AND NOT DEFINED CMAKE_CXX_COMPILER AND NOT DEFINED ENV{CXX})
   find_program(TELA_CXX NAMES g++-15 g++-14 g++-13 g++)
   if(TELA_CXX)
