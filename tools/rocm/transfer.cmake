@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.28)
+
+execute_process(COMMAND "${PROBE}" 2147483647 RESULT_VARIABLE status
+                ERROR_VARIABLE error ERROR_STRIP_TRAILING_WHITESPACE TIMEOUT 30)
+if(NOT status STREQUAL "1" OR NOT error STREQUAL "device index out of range")
+  message(FATAL_ERROR "Expected an out-of-range device error, got ${status}: ${error}")
+endif()
+
+execute_process(COMMAND "${PROBE}" OUTPUT_VARIABLE devices COMMAND_ERROR_IS_FATAL ANY TIMEOUT 30)
+string(REGEX MATCH "\\[${DEVICE}\\] ([^|\r\n]+) \\|" match "${devices}")
+if(NOT match)
+  message(FATAL_ERROR "Device ${DEVICE} missing from ${devices}")
+endif()
+set(expected "PASS [${DEVICE}] ${CMAKE_MATCH_1}: 4096 bytes")
+execute_process(COMMAND "${PROBE}" "${DEVICE}" OUTPUT_VARIABLE output COMMAND_ERROR_IS_FATAL ANY TIMEOUT 30)
+message(STATUS "${output}")
+string(FIND "${output}" "${expected}" position)
+if(position EQUAL -1)
+  message(FATAL_ERROR "Expected ${expected}")
+endif()
