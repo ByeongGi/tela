@@ -81,21 +81,20 @@ void verify(const Projection& projection, const char* fixture) {
     throw std::runtime_error("overflowing row count accepted");
   } catch (const std::overflow_error&) {
   }
-  try {
-    projection.patchify(x.get(), frames, height - 1, width, a.get(), nullptr);
-    throw std::runtime_error("odd height accepted");
-  } catch (const std::invalid_argument&) {
-  }
-  try {
-    projection.project(a.get(), count, video_in - 1, w.get(), b.get(), y.get(), nullptr);
-    throw std::runtime_error("incomplete reduction tile accepted");
-  } catch (const std::invalid_argument&) {
-  }
-  try {
-    projection.project(a.get(), count, video_in, w.get(), b.get(), w.get(), nullptr);
-    throw std::runtime_error("overlapping output accepted");
-  } catch (const std::invalid_argument&) {
-  }
+  auto reject = [](auto invoke, const char* message) {
+    try {
+      invoke();
+    } catch (const std::invalid_argument&) {
+      return;
+    }
+    throw std::runtime_error(message);
+  };
+  reject([&] { projection.patchify(x.get(), frames, height - 1, width, a.get(), nullptr); }, "odd height accepted");
+  for (const int k : {video_in - 1, video_in + 16})
+    reject([&] { projection.project(a.get(), count, k, w.get(), b.get(), y.get(), nullptr); },
+           "wrong projection width accepted");
+  reject([&] { projection.project(a.get(), count, video_in, w.get(), b.get(), w.get(), nullptr); },
+         "overlapping output accepted");
   projection.patchify(x.get(), frames, height, width, a.get(), nullptr);
   projection.project(a.get(), count, video_in, w.get(), b.get(), y.get(), nullptr);
   check(hipMemcpy(rows.data(), a.get(), rows.size() * sizeof(float), hipMemcpyDeviceToHost));
@@ -108,9 +107,13 @@ void verify(const Projection& projection, const char* fixture) {
   }
   auto v = upload(velocity), m = upload(mask), out = upload(updated);
   constexpr float sigma = 0.731f;
+  for (auto* alias : {x.get() + 1, m.get() + 1})
+    reject([&] { projection.denoise(v.get(), frames, height, width, x.get(), sigma, alias, nullptr, m.get()); },
+           "partial denoise alias accepted");
   for (bool masked : {false, true}) {
-    projection.denoise(v.get(), frames, height, width, x.get(), sigma, out.get(), nullptr, masked ? m.get() : nullptr);
-    check(hipMemcpy(updated.data(), out.get(), updated.size() * sizeof(float), hipMemcpyDeviceToHost));
+    auto* destination = masked ? x.get() : out.get();
+    projection.denoise(v.get(), frames, height, width, x.get(), sigma, destination, nullptr, masked ? m.get() : nullptr);
+    check(hipMemcpy(updated.data(), destination, updated.size() * sizeof(float), hipMemcpyDeviceToHost));
     for (std::size_t i = 0; i < updated.size(); ++i) {
       const auto px = i % width, py = i / width % height;
       const auto frame = i / (height * width) % frames, channel = i / (frames * height * width);

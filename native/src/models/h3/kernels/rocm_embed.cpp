@@ -58,8 +58,10 @@ void Projection::denoise(const float* rows, int t, int h, int w, const float* x,
   if (!rows || !x || !out) throw std::invalid_argument("denoise needs distinct rows and output");
   int columns = model::video_in;
   auto count = patch_elements(t, h, w);
-  if (overlaps(rows, count * sizeof(float), out, count * sizeof(float)))
-    throw std::invalid_argument("denoise buffers overlap");
+  const auto bytes = count * sizeof(float);
+  if (overlaps(rows, bytes, out, bytes) || (out != x && overlaps(x, bytes, out, bytes)) ||
+      (mask && out != mask && overlaps(mask, bytes, out, bytes)))
+    throw std::invalid_argument("denoise output overlaps source data");
   constexpr unsigned threads = 256;
   void* args[] = {&rows, &t, &h, &w, &x, &sigma, &mask, &out, &columns, &count};
   check(hipModuleLaunchKernel(denoise_, blocks_for(count, threads), 1, 1, threads, 1, 1, 0, stream, args, nullptr),
@@ -69,9 +71,9 @@ void Projection::denoise(const float* rows, int t, int h, int w, const float* x,
 void Projection::project(const float* rows, int n, int k, const std::uint16_t* weights, const float* bias,
                          std::uint16_t* output, hipStream_t stream) const {
   constexpr int tile = 16;
-  static_assert(model::hidden % (tile * 4) == 0);
-  if (!rows || !weights || !bias || !output || n <= 0 || k <= 0 || k % tile)
-    throw std::invalid_argument("project needs buffers, positive rows and a positive width divisible by 16");
+  static_assert(model::hidden % (tile * 4) == 0 && model::video_in % tile == 0);
+  if (!rows || !weights || !bias || !output || n <= 0 || k != model::video_in)
+    throw std::invalid_argument("project requires buffers and H3 video patch width");
   if (n > 65535 * tile) throw std::overflow_error("project row count exceeds HIP grid height");
   int width = model::hidden;
   const auto bytes = std::size_t(n) * width * sizeof(*output);
